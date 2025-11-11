@@ -1,0 +1,114 @@
+# Development compose (infrastructure only)
+# This file starts only the infra services used by the app (databases, cache, object storage).
+# Run frontend and backend locally during development instead of inside containers.
+services:
+  mongodb:
+    image: mongo:8
+    container_name: rent-board-mongodb
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: password123
+      MONGO_INITDB_DATABASE: rent_board
+    volumes:
+      - mongodb_data:/data/db
+      - ./init-mongo.js:/docker-entrypoint-initdb.d/init-mongo.js:ro
+    networks:
+      - rent-board-network
+
+  postgresql:
+    image: postgres:18-alpine
+    container_name: rent-board-postgresql
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: rent_board
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: password123
+    volumes:
+      - postgresql_data:/var/lib/postgresql/data
+      - ./init-postgres.sql:/docker-entrypoint-initdb.d/init-postgres.sql:ro
+    networks:
+      - rent-board-network
+
+  redis:
+    image: redis:8-alpine
+    container_name: rent-board-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    command: redis-server --appendonly yes --requirepass password123
+    volumes:
+      - redis_data:/data
+    networks:
+      - rent-board-network
+
+  minio:
+    image: minio/minio:latest
+    container_name: rent-board-minio
+    restart: unless-stopped
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin123
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio_data:/data
+    networks:
+      - rent-board-network
+
+  # Web-based MongoDB admin (browser)
+  mongo-express:
+    image: mongo-express:latest
+    container_name: rent-board-mongo-express
+    restart: unless-stopped
+    ports:
+      - "8081:8081"
+    environment:
+      ME_CONFIG_MONGODB_ADMINUSERNAME: admin
+      ME_CONFIG_MONGODB_ADMINPASSWORD: password123
+      ME_CONFIG_MONGODB_SERVER: mongodb
+      ME_CONFIG_MONGODB_PORT: 27017
+      ME_CONFIG_MONGODB_AUTH_DATABASE: admin
+      # Basic auth for the mongo-express web UI (protects the web UI)
+      ME_CONFIG_BASICAUTH_USERNAME: admin
+      ME_CONFIG_BASICAUTH_PASSWORD: password123
+      ME_CONFIG_SITE_BASEURL: /
+    depends_on:
+      - mongodb
+    networks:
+      - rent-board-network
+
+  # pgAdmin web UI for PostgreSQL
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: rent-board-pgadmin
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@local.dev
+      PGADMIN_DEFAULT_PASSWORD: password123
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+    depends_on:
+      - postgresql
+    networks:
+      - rent-board-network
+
+volumes:
+  mongodb_data:
+  postgresql_data:
+  redis_data:
+  minio_data:
+  pgadmin_data:
+
+
+networks:
+  rent-board-network:
+    driver: bridge

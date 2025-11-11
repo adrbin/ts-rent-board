@@ -1,0 +1,136 @@
+version: '3.8'
+
+services:
+  # MongoDB Database
+  mongodb:
+    image: mongo:7.0
+    container_name: rent-board-mongodb
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: password123
+      MONGO_INITDB_DATABASE: rent_board
+    volumes:
+      - mongodb_data:/data/db
+      - ./init-mongo.js:/docker-entrypoint-initdb.d/init-mongo.js:ro
+    networks:
+      - rent-board-network
+
+  # PostgreSQL Database
+  postgresql:
+    image: postgres:15-alpine
+    container_name: rent-board-postgresql
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: rent_board
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: password123
+    volumes:
+      - postgresql_data:/var/lib/postgresql/data
+      - ./init-postgres.sql:/docker-entrypoint-initdb.d/init-postgres.sql:ro
+    networks:
+      - rent-board-network
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: rent-board-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    command: redis-server --appendonly yes --requirepass password123
+    volumes:
+      - redis_data:/data
+    networks:
+      - rent-board-network
+
+  # MinIO (S3-compatible storage)
+  minio:
+    image: minio/minio:latest
+    container_name: rent-board-minio
+    restart: unless-stopped
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin123
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio_data:/data
+    networks:
+      - rent-board-network
+
+  # Backend API
+  backend:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.backend
+    container_name: rent-board-backend
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      NODE_ENV: development
+      PORT: 3001
+      # Feature flag: set FEATURE_DB to 'postgresql' to run backend with Postgres
+      FEATURE_DB: ${FEATURE_DB:-}
+      DATABASE_TYPE: ${DATABASE_TYPE:-mongodb}
+      # DATABASE_URL will fallback to the appropriate service URL depending on DATABASE_TYPE
+      DATABASE_URL: ${DATABASE_URL:-mongodb://admin:password123@mongodb:27017/rent_board?authSource=admin}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: password123
+      JWT_SECRET: your-super-secret-jwt-key-change-in-production
+      JWT_REFRESH_SECRET: your-super-secret-refresh-key-change-in-production
+      MINIO_ENDPOINT: minio
+      MINIO_PORT: 9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin123
+      MINIO_BUCKET: apartment-images
+    depends_on:
+      - mongodb
+      - postgresql
+      - redis
+      - minio
+    volumes:
+      - ../apps/backend:/app
+      - ../packages:/app/packages
+      - /app/node_modules
+    networks:
+      - rent-board-network
+
+  # Frontend React App
+  frontend:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.frontend
+    container_name: rent-board-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      REACT_APP_API_URL: http://localhost:3001
+      REACT_APP_WS_URL: ws://localhost:3001
+    depends_on:
+      - backend
+    volumes:
+      - ../apps/frontend:/app
+      - /app/node_modules
+    networks:
+      - rent-board-network
+
+volumes:
+  mongodb_data:
+  postgresql_data:
+  redis_data:
+  minio_data:
+
+
+networks:
+  rent-board-network:
+    driver: bridge

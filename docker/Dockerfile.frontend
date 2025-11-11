@@ -1,0 +1,36 @@
+FROM node:18-alpine AS builder
+
+WORKDIR /app
+
+# Copy package files for workspace install
+COPY package*.json ./
+COPY apps/frontend/package*.json ./apps/frontend/
+COPY packages/shared/package*.json ./packages/shared/
+
+# Install dependencies
+RUN npm ci
+
+# Copy source code
+COPY . .
+
+# Build shared packages and frontend
+RUN npm run build --workspace=@rent-board/shared
+RUN npm run build --workspace=frontend
+
+FROM nginx:alpine AS runner
+
+# Copy built frontend from builder
+COPY --from=builder /app/apps/frontend/dist /usr/share/nginx/html
+
+# Remove default nginx config and copy a minimal config that enables SPA routing
+RUN rm /etc/nginx/conf.d/default.conf
+COPY docker/nginx.frontend.conf /etc/nginx/conf.d/default.conf
+
+# Copy entrypoint that creates runtime config.js from environment variables
+COPY docker/docker-entrypoint.sh /docker-entrypoint.sh
+RUN chmod +x /docker-entrypoint.sh
+
+EXPOSE 80
+
+ENTRYPOINT ["/docker-entrypoint.sh"]
+CMD ["nginx", "-g", "daemon off;"]

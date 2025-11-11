@@ -1,0 +1,31 @@
+FROM node:18-alpine
+
+WORKDIR /app
+
+# Install dependencies for native modules
+RUN apk add --no-cache python3 make g++
+
+# Copy package files
+COPY package*.json ./
+COPY apps/backend/package*.json ./apps/backend/
+COPY packages/shared/package*.json ./packages/shared/
+COPY packages/database/package*.json ./packages/database/
+
+# Install dependencies
+RUN npm ci
+
+# Copy source code
+COPY . .
+
+# Build shared packages
+RUN npm run build --workspace=@rent-board/shared
+RUN npm run build --workspace=@rent-board/database
+
+# Build backend
+RUN npm run build --workspace=backend
+
+# Expose port
+EXPOSE 3001
+
+# Start the application (run the backend package script in its folder)
+CMD ["npm", "--prefix", "apps/backend", "run", "start"]
